@@ -1,0 +1,7 @@
+{
+  "python.analysis.extraPaths": ["./src"],
+  "python.testing.unittestEnabled": true,
+  "python.testing.unittestArgs": ["-v", "-s", "tests", "-t", "."],
+  "python.testing.pytestEnabled": false,
+  "files.encoding": "utf8"
+}

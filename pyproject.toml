@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tascam-notes"
+version = "0.1.0"
+description = "Tascam DR-22WL -> архив на ПК -> расшифровка -> заметки Obsidian"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Tascam Notes" }]
+dependencies = ["imageio-ffmpeg>=0.5"]
+
+[project.optional-dependencies]
+# Локальная расшифровка (рекомендуется): быстрее и работает без GPU.
+faster = ["faster-whisper>=1.0.0"]
+# Альтернатива: reference-реализация OpenAI Whisper (нужен torch).
+whisper = ["openai-whisper>=20231117"]
+# Облачная расшифровка через OpenAI API.
+cloud = ["requests>=2.31"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+tascam-notes = "tascam_notes.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tascam_notes = ["py.typed"]

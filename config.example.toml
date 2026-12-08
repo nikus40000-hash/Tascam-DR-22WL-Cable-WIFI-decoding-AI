@@ -1,0 +1,114 @@
+# Пример конфигурации tascam-notes.
+# Скопируйте в config.toml рядом с проектом или в
+# %APPDATA%\tascam-notes\config.toml и поправьте пути.
+
+[device]
+# "auto" — искать диктофон по метке тома / папкам записей.
+# Можно указать явно: path = "D:\\"
+path = "auto"
+# Где Tascam DR-22WL хранит записи. Проверяются по порядку.
+folders = ["MUSIC", "REC", "RECORD", "$RECORD"]
+# Расширения, которые считаются аудио.
+extensions = [".wav", ".mp3"]
+# Мелкие файлы (служебные) игнорируются.
+ignore_smaller_than = 1024
+
+[archive]
+# Куда складывать оригиналы. Подпапки создаются по дате записи.
+root = "~/TascamArchive"
+# strftime-шаблон подпапки внутри архива.
+layout = "%Y/%m"
+# Проверять SHA-256 после копирования.
+verify = true
+
+[whisper]
+# faster-whisper | openai-whisper | openai-api | demo
+# demo — синтетическая расшифровка, чтобы проверить всю цепочку без модели.
+backend = "faster-whisper"
+# tiny / base / small / medium / large-v3 / distil-large-v3 и т.п.
+model = "small"
+# "ru" — русский, "en" — английский, "auto" — автоопределение.
+language = "ru"
+# auto / cpu / cuda
+device = "auto"
+# int8 / int8_float16 / float16 / float32
+compute_type = "int8"
+beam_size = 5
+vad = true
+# Подсказка модели про пунктуацию (полезно для русского).
+initial_prompt = "Это расшифровка русской речи. Используй знаки препинания."
+# Диаризация (кто говорил) пока не реализована — см. README.
+diarization = false
+
+[cloud]
+# Используется только при backend = "openai-api".
+provider = "openai"
+api_key_env = "OPENAI_API_KEY"
+model = "whisper-1"
+base_url = "https://api.openai.com/v1"
+# Файлы больше этого размера режутся на части перед отправкой.
+max_upload_mb = 24
+chunk_seconds = 600
+timeout = 600
+
+[llm]
+# Локальное обогащение заметки через Ollama: заголовок, краткое содержание,
+# теги. Полностью локально, без облачных API и ключей. По умолчанию выключено.
+enabled = false
+# ollama (локальный сервер) | none
+backend = "ollama"
+base_url = "http://127.0.0.1:11434"
+# Должна быть скачана: `ollama pull qwen3.6:35b-a3b`
+model = "qwen3.6:35b-a3b"
+timeout = 120.0
+# Сколько символов расшифровки отправлять модели (остальное обрезается).
+max_transcript_chars = 12000
+add_title = true
+add_summary = true
+add_tags = true
+
+[obsidian]
+# Путь к вашему vault (папка, которую открывает Obsidian).
+vault = "~/Obsidian"
+# Подпапка внутри vault для аудиозаметок.
+folder = "Recordings"
+# Доступные переменные: {{date}}, {{time}}, {{title}}, {{slug}}, {{source}}.
+filename_template = "{{date}} {{time}} - {{title}}"
+default_tags = ["recording", "auto-transcribed"]
+# Вставлять ссылку на аудиофайл в заметку (нужен доступный путь из vault).
+embed_audio = false
+# Префикс пути к архиву для ссылки на аудио, если embed_audio = true.
+audio_link_prefix = ""
+# Показывать короткий фрагмент в начале заметки.
+include_summary = true
+# Дублировать расшифровку таблицей "таймкод | текст".
+timestamps_table = false
+# Ссылки на другие заметки за тот же день.
+link_same_day = true
+
+# Привязка тегов по ключевым словам в расшифровке.
+# Таблица должна идти последней внутри [obsidian], иначе следующие ключи
+# попадут в неё.
+[obsidian.tag_rules]
+"встреч" = ["meeting"]
+"созвон" = ["meeting"]
+"лекц" = ["lecture"]
+"семинар" = ["lecture"]
+"идея" = ["idea"]
+"todo" = ["todo"]
+
+[app]
+# База состояния (что уже скопировано/расшифровано).
+state_db = "~/AppData/Local/tascam-notes/state.db"
+log_level = "INFO"
+log_file = "~/AppData/Local/tascam-notes/logs/app.log"
+
+[automation]
+# Запускать GUI при входе в Windows (Планировщик заданий).
+autostart = false
+# Периодически забирать новые записи и обрабатывать их.
+sync_enabled = false
+# Интервал в минутах (1–1440).
+interval_minutes = 15
+# true — полный цикл (архив + расшифровка + заметки), false — только архив.
+full_cycle = true
