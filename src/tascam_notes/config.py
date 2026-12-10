@@ -44,6 +44,16 @@ class DeviceConfig:
 
 
 @dataclass
+class WifiConfig:
+    """Адрес диктофона по Wi-Fi (режим TO DEVICE)."""
+
+    host: str = "192.168.1.1"
+    port: int = 8010
+    timeout: float = 15.0
+    autodiscover: bool = True
+
+
+@dataclass
 class ArchiveConfig:
     root: Path = field(default_factory=lambda: Path.home() / "TascamArchive")
     layout: str = "%Y/%m"
@@ -87,6 +97,10 @@ class LlmConfig:
     add_summary: bool = True
     add_tags: bool = True
     add_title: bool = True
+    # Пожелания к оформлению заметки (передаются модели как инструкция).
+    notes_prompt: str | None = None
+    # Раскладывать заметки по папкам-темам, которые предлагает модель.
+    sort_by_topic: bool = True
 
 
 @dataclass
@@ -112,6 +126,8 @@ class AppSettings:
     log_file: Path = field(
         default_factory=lambda: _default_data_dir() / "logs" / "app.log"
     )
+    theme: str = "light"
+    close_to_tray: bool = True
 
 
 @dataclass
@@ -127,6 +143,7 @@ class AutomationConfig:
 @dataclass
 class AppConfig:
     device: DeviceConfig = field(default_factory=DeviceConfig)
+    wifi: WifiConfig = field(default_factory=WifiConfig)
     archive: ArchiveConfig = field(default_factory=ArchiveConfig)
     whisper: WhisperConfig = field(default_factory=WhisperConfig)
     cloud: CloudConfig = field(default_factory=CloudConfig)
@@ -270,6 +287,7 @@ def dump_config(cfg: AppConfig) -> str:
     ]
     for section in (
         "device",
+        "wifi",
         "archive",
         "whisper",
         "cloud",
@@ -358,6 +376,12 @@ def validate(cfg: AppConfig) -> None:
         raise ConfigError("device.ignore_smaller_than должен быть >= 0")
     if not cfg.device.extensions:
         raise ConfigError("device.extensions не может быть пустым")
+    if not cfg.wifi.host.strip():
+        raise ConfigError("wifi.host не может быть пустым (укажите адрес или auto)")
+    if not 1 <= cfg.wifi.port <= 65535:
+        raise ConfigError("wifi.port должен быть от 1 до 65535")
+    if cfg.wifi.timeout <= 0:
+        raise ConfigError("wifi.timeout должен быть > 0")
     cfg.device.extensions = _normalize_extensions(cfg.device.extensions)
     cfg.whisper.backend = backend
     if cfg.llm.backend not in ("ollama", "none"):
@@ -368,6 +392,8 @@ def validate(cfg: AppConfig) -> None:
         raise ConfigError("llm.timeout должен быть > 0")
     if not 1 <= cfg.automation.interval_minutes <= 1440:
         raise ConfigError("automation.interval_minutes должен быть от 1 до 1440")
+    if cfg.app.theme not in ("light", "dark"):
+        raise ConfigError(f"app.theme = {cfg.app.theme!r}; допустимо: light, dark")
     # "auto" -> None на уровне транскрипции, но конфиг оставляем читаемым.
     if cfg.whisper.language and cfg.whisper.language.strip().lower() in ("auto", ""):
         cfg.whisper.language = "auto"

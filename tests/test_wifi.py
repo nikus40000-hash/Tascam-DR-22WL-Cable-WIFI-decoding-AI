@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tascam_notes.wifi import (
     DEFAULT_HOST,
@@ -17,10 +18,14 @@ from tascam_notes.wifi import (
     build_download_request,
     build_handshake,
     build_list_request,
+    candidate_hosts,
+    discover_devices,
     fat_datetime,
     parse_data_chunk,
     parse_file_table,
     parse_header,
+    port_open,
+    resolve_host,
 )
 
 
@@ -227,6 +232,84 @@ class WifiClientTest(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), self.data)
         self.assertEqual(progress[-1], (len(self.data), len(self.data)))
         self.assertFalse((self.root / (self.file.name + ".part")).exists())
+
+
+class HandshakeOnly(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        self.request.settimeout(5)
+        try:
+            self.request.recv(14)
+            self.request.sendall(b"DR\x20\x20" + bytes(10))
+        except OSError:
+            return
+
+
+class DiscoveryTest(unittest.TestCase):
+    def test_candidates_put_saved_host_first(self) -> None:
+        hosts = candidate_hosts("10.9.8.7", scan_subnet=False)
+        self.assertEqual(hosts[0], "10.9.8.7")
+        self.assertIn(DEFAULT_HOST, hosts)
+        self.assertNotIn("auto", hosts)
+        # без повторов
+        self.assertEqual(len(hosts), len(set(hosts)))
+
+    def test_auto_is_ignored(self) -> None:
+        self.assertNotIn("auto", candidate_hosts("auto", scan_subnet=False))
+
+    def test_port_open_and_probe(self) -> None:
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), HandshakeOnly)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+        try:
+            self.assertTrue(port_open("127.0.0.1", port, timeout=2.0))
+            with WifiClient("127.0.0.1", port, timeout=3) as client:
+                self.assertTrue(client.probe())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertFalse(port_open("127.0.0.1", port, timeout=0.3))
+
+    def test_resolve_explicit_host(self) -> None:
+        with patch("tascam_notes.wifi.discover_devices", return_value=["192.0.2.10"]):
+            self.assertEqual(resolve_host("192.0.2.10", DEFAULT_PORT), "192.0.2.10")
+        self.assertEqual(
+            resolve_host("192.0.2.10", DEFAULT_PORT, autodiscover=False),
+            "192.0.2.10",
+        )
+
+    def test_saved_host_is_verified_and_discovery_falls_back(self) -> None:
+        with patch(
+            "tascam_notes.wifi.discover_devices", return_value=["192.0.2.20"]
+        ) as discover:
+            found = resolve_host("192.168.1.1", DEFAULT_PORT)
+        self.assertEqual(found, "192.0.2.20")
+        self.assertEqual(discover.call_args.args[0], "192.168.1.1")
+
+    def test_resolve_reports_unreachable_saved_host(self) -> None:
+        with (
+            patch("tascam_notes.wifi.discover_devices", return_value=[]),
+            self.assertRaisesRegex(WifiError, "Сохранённый адрес"),
+        ):
+            resolve_host("192.168.1.1", DEFAULT_PORT)
+
+    def test_discover_verifies_handshake(self) -> None:
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), HandshakeOnly)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+        try:
+            with patch(
+                "tascam_notes.wifi.candidate_hosts",
+                lambda *args, **kwargs: ["127.0.0.1"],
+            ):
+                found = discover_devices(port=port, timeout=2.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertEqual(found, ["127.0.0.1"])
 
 
 if __name__ == "__main__":

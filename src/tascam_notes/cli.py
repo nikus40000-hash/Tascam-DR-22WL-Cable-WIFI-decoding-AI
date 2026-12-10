@@ -41,6 +41,10 @@ from .wifi import (
     WifiClient,
     WifiError,
     WifiFile,
+    discover_devices,
+    network_summary,
+    resolve_host,
+    router_hint,
 )
 from .wifi_sync import sync_over_wifi
 
@@ -181,6 +185,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_wifi_args(wifi_scan, with_index=False)
 
+    wifi_discover = sub.add_parser(
+        "wifi-discover", help="найти диктофон в локальной сети", **shared
+    )
+    wifi_discover.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"порт (по умолчанию {DEFAULT_PORT})",
+    )
+
+    llm_models = sub.add_parser(
+        "llm-models", help="показать модели Ollama для выжимки заметок", **shared
+    )
+    llm_models.add_argument(
+        "--url", metavar="URL", help="адрес Ollama (по умолчанию из конфига)"
+    )
+
     wifi_download = sub.add_parser(
         "wifi-download", help="(экспериментально) скачать файл по Wi-Fi", **shared
     )
@@ -213,17 +234,17 @@ def _add_wifi_args(parser: argparse.ArgumentParser, *, with_index: bool) -> None
         parser.add_argument("--out", metavar="PATH", help="куда сохранить")
     parser.add_argument(
         "--host",
-        default=DEFAULT_HOST,
-        help=f"адрес диктофона (по умолчанию {DEFAULT_HOST})",
+        default=None,
+        help=f"адрес диктофона или auto (по умолчанию {DEFAULT_HOST} / из конфига)",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=DEFAULT_PORT,
-        help=f"порт (по умолчанию {DEFAULT_PORT})",
+        default=None,
+        help=f"порт (по умолчанию {DEFAULT_PORT} / из конфига)",
     )
     parser.add_argument(
-        "--timeout", type=float, default=15.0, help="таймаут сокета, секунд"
+        "--timeout", type=float, default=None, help="таймаут сокета, секунд"
     )
 
 
@@ -334,6 +355,18 @@ layout = "%Y/%m"
 backend = {json.dumps(backend)}   # demo, openai-whisper, faster-whisper, openai-api
 model = {json.dumps(model)}
 language = "ru"
+
+[wifi]
+host = "192.168.1.1"   # или "auto" — искать диктофон в сети
+port = 8010
+autodiscover = true
+
+[llm]
+# Локальная модель Ollama для заголовка, выжимки, тегов и папки-темы.
+enabled = false
+model = "qwen3:8b"
+notes_prompt = ""
+sort_by_topic = true
 
 [obsidian]
 vault = {json.dumps(str(home / "Obsidian"))}
@@ -519,8 +552,14 @@ def _cmd_prune(cfg: AppConfig, args: argparse.Namespace) -> int:
 
 
 def _cmd_wifi_scan(args: argparse.Namespace) -> int:
+    port = args.port or DEFAULT_PORT
     try:
-        with WifiClient(args.host, args.port, timeout=args.timeout) as client:
+        host = resolve_host(args.host, port, autodiscover=not args.host)
+    except WifiError as exc:
+        print(f"Wi-Fi: {exc}", file=sys.stderr)
+        return 3
+    try:
+        with WifiClient(host, port, timeout=args.timeout or 15.0) as client:
             files = client.list_files()
     except WifiError as exc:
         print(f"Wi-Fi: {exc}", file=sys.stderr)
@@ -539,16 +578,44 @@ def _cmd_wifi_scan(args: argparse.Namespace) -> int:
                 else "?",
             ]
         )
-    print(f"Диктофон по Wi-Fi: {args.host}:{args.port}")
+    print(f"Диктофон по Wi-Fi: {host}:{port}")
     _print_table(["#", "Файл", "Размер", "Дата"], rows)
     if not rows:
         print("Файлы не найдены (возможно, на диктофоне нет записей).")
     return 0
 
 
-def _cmd_wifi_download(args: argparse.Namespace) -> int:
+def _cmd_wifi_discover(args: argparse.Namespace) -> int:
+    print(f"Сеть: {network_summary()}")
+    print("Ищу диктофон в локальной сети…")
     try:
-        with WifiClient(args.host, args.port, timeout=args.timeout) as client:
+        hosts = discover_devices(port=args.port)
+    except WifiError as exc:
+        print(f"Поиск: {exc}", file=sys.stderr)
+        return 3
+    if not hosts:
+        print(
+            "Диктофон не найден. Подключите ПК к Wi-Fi диктофона "
+            "(режим TO DEVICE, SSID вида DR-22WL…) или укажите адрес вручную."
+            + router_hint(),
+            file=sys.stderr,
+        )
+        return 3
+    print("Найдено:")
+    for host in hosts:
+        print(f"  {host}:{args.port}")
+    return 0
+
+
+def _cmd_wifi_download(args: argparse.Namespace) -> int:
+    port = args.port or DEFAULT_PORT
+    try:
+        host = resolve_host(args.host, port, autodiscover=not args.host)
+    except WifiError as exc:
+        print(f"Wi-Fi: {exc}", file=sys.stderr)
+        return 3
+    try:
+        with WifiClient(host, port, timeout=args.timeout or 15.0) as client:
             files = client.list_files()
             selected: WifiFile | None = next(
                 (item for item in files if item.index == args.index), None
@@ -576,13 +643,27 @@ def _cmd_wifi_download(args: argparse.Namespace) -> int:
 
 def _cmd_wifi_sync(cfg: AppConfig, args: argparse.Namespace) -> int:
     db = _load_db(cfg)
+    port = args.port or cfg.wifi.port
+    autodiscover = cfg.wifi.autodiscover and not args.host
+    try:
+        host = resolve_host(args.host or cfg.wifi.host, port, autodiscover=autodiscover)
+    except WifiError as exc:
+        print(f"Wi-Fi: {exc}", file=sys.stderr)
+        return 3
+    if autodiscover or cfg.wifi.host.strip().lower() in ("auto", ""):
+        cfg.wifi.host = host
+        try:
+            save_config(cfg)
+            print(f"Адрес диктофона сохранён в конфиг: {host}")
+        except OSError as exc:
+            print(f"Не удалось сохранить адрес: {exc}", file=sys.stderr)
     try:
         report = sync_over_wifi(
             cfg,
             db,
-            host=args.host,
-            port=args.port,
-            timeout=args.timeout,
+            host=host,
+            port=port,
+            timeout=args.timeout or cfg.wifi.timeout,
             force=args.force,
             dry_run=args.dry_run,
             progress=_progress,
@@ -614,6 +695,29 @@ def _cmd_wifi_sync(cfg: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_llm_models(cfg: AppConfig, args: argparse.Namespace) -> int:
+    from .llm import LlmError, list_models
+
+    base_url = args.url or cfg.llm.base_url
+    try:
+        models = list_models(base_url)
+    except LlmError as exc:
+        print(f"Ollama: {exc}", file=sys.stderr)
+        return 2
+    if not models:
+        print(
+            "Ollama не вернула ни одной модели. Скачайте модель, например:\n"
+            "  ollama pull qwen3:8b"
+        )
+        return 0
+    print(f"Модели Ollama ({base_url}):")
+    for name in models:
+        mark = " *" if name == cfg.llm.model else ""
+        print(f"  {name}{mark}")
+    print("\n* — выбрана в конфиге. Сменить: llm.model в config.toml или в GUI.")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _configure_stdio()
     parser = _build_parser()
@@ -629,6 +733,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_gui(args.config)
     if args.command == "wifi-scan":
         return _cmd_wifi_scan(args)
+    if args.command == "wifi-discover":
+        return _cmd_wifi_discover(args)
     if args.command == "wifi-download":
         return _cmd_wifi_download(args)
 
@@ -652,6 +758,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_autostart(cfg, args.action)
         if args.command == "autosync":
             return _cmd_autosync(cfg, args)
+        if args.command == "llm-models":
+            return _cmd_llm_models(cfg, args)
         if args.command == "device":
             return _cmd_device(cfg)
         if args.command == "scan":

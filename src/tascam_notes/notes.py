@@ -149,6 +149,14 @@ def filename_for(cfg: AppConfig, recording: Recording, title: str) -> str:
     return sanitize_filename(rendered, max_len=150) + ".md"
 
 
+def topic_folder(cfg: AppConfig, enrichment: Enrichment | None) -> str | None:
+    """Имя подпапки для темы, предложенной моделью (или None)."""
+    if not (enrichment and enrichment.topic and cfg.llm.sort_by_topic):
+        return None
+    folder = sanitize_filename(enrichment.topic, max_len=60).strip(" .")
+    return folder or None
+
+
 def build_note(
     cfg: AppConfig,
     recording: Recording,
@@ -185,6 +193,8 @@ def build_note(
     ]
     if enrichment and enrichment.model:
         fields.append(("enriched_with", enrichment.model))
+    if enrichment and enrichment.topic:
+        fields.append(("topic", enrichment.topic))
     if enrichment and enrichment.summary and cfg.llm.add_summary:
         summary = re.sub(r"\s+", " ", enrichment.summary).strip()
         fields.append(("summary", summary))
@@ -209,6 +219,8 @@ def build_note(
     body.append(f"> - **Расшифровка:** `{transcript.backend}/{transcript.model}`")
     if transcript.language:
         body.append(f"> - **Язык:** {transcript.language}")
+    if enrichment and enrichment.topic:
+        body.append(f"> - **Тема:** {enrichment.topic}")
     body.append("")
 
     if archive and cfg.obsidian.embed_audio:

@@ -3,8 +3,10 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tascam_notes.db import Database
+from tascam_notes.llm import Enrichment
 from tascam_notes.models import STATUS_NOTED, STATUS_TRANSCRIBED
 from tascam_notes.pipeline import build_pending_notes, run_all, transcribe_pending
 from tascam_notes.sync import sync
@@ -111,6 +113,20 @@ class PipelineTest(unittest.TestCase):
         self.db.update(record.id, status=STATUS_TRANSCRIBED)
         report = build_pending_notes(self.cfg, self.db)
         self.assertEqual(len(report.errors), 1)
+
+    def test_notes_are_sorted_into_topic_folders(self) -> None:
+        sync(self.cfg, self.db, root=self.device)
+        transcribe_pending(self.cfg, self.db)
+        self.cfg.llm.enabled = True
+        enrichment = Enrichment(topic="Работа", model="test-model")
+        with patch("tascam_notes.pipeline.enrich", return_value=enrichment):
+            report = build_pending_notes(self.cfg, self.db)
+        self.assertEqual(report.notes_written, 2)
+        topic_dir = self.cfg.obsidian.vault / "Recordings" / "Работа"
+        self.assertEqual(len(list(topic_dir.glob("*.md"))), 2)
+        self.assertEqual(
+            len(list((self.cfg.obsidian.vault / "Recordings").glob("*.md"))), 0
+        )
 
 
 if __name__ == "__main__":

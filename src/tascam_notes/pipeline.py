@@ -12,7 +12,7 @@ from .config import AppConfig
 from .db import Database
 from .llm import enrich
 from .models import STATUS_ERROR, STATUS_NOTED, STATUS_TRANSCRIBED, Transcript
-from .notes import build_note, related_notes, write_note
+from .notes import build_note, related_notes, topic_folder, write_note
 from .sync import SyncReport, sync
 from .transcribe import create_transcriber
 
@@ -172,7 +172,9 @@ def build_pending_notes(
                 archive_path=Path(rec.archive_path),
                 enrichment=enrichment,
             )
-            note_path = target_dir / filename
+            topic = topic_folder(cfg, enrichment)
+            note_dir = target_dir / topic if topic else target_dir
+            note_path = note_dir / filename
             if rec.note_path:
                 note_path = Path(rec.note_path)
             else:

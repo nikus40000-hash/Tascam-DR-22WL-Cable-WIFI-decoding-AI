@@ -67,6 +67,19 @@ class WifiSyncTest(unittest.TestCase):
         assert report.sync is not None
         self.assertEqual(report.sync.scanned, 0)
 
+    def test_skips_by_archive_name_after_db_loss(self) -> None:
+        first = self._sync()
+        assert first.sync is not None
+        self.assertEqual(first.downloaded, 1)
+        state = Path(self.cfg.app.state_db)
+        state.unlink()
+        self.db = Database(self.cfg.app.state_db)
+        report = self._sync()
+        self.assertEqual(report.downloaded, 0)
+        self.assertEqual(report.skipped, 1)
+        assert report.sync is not None
+        self.assertEqual(report.sync.scanned, 0)
+
     def test_dry_run_does_not_download(self) -> None:
         report = self._sync(dry_run=True)
         self.assertEqual(report.pending, ["MUSIC/150328_0012.wav"])

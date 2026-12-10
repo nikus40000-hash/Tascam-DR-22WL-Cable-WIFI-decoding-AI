@@ -35,14 +35,20 @@ class Enrichment:
     title: str | None = None
     summary: str | None = None
     tags: list[str] = field(default_factory=list)
+    topic: str | None = None
     model: str = ""
 
     def is_empty(self) -> bool:
-        return not self.title and not self.summary and not self.tags
+        return not any((self.title, self.summary, self.tags, self.topic))
 
 
 def build_prompt(
-    recording: Recording, transcript: Transcript, *, max_chars: int = 12000
+    recording: Recording,
+    transcript: Transcript,
+    *,
+    max_chars: int = 12000,
+    instructions: str | None = None,
+    want_topic: bool = True,
 ) -> str:
     """Собирает запрос к модели. Текст обрезается, чтобы не раздувать контекст."""
     text = re.sub(r"\s+", " ", transcript.text or "").strip()
@@ -57,17 +63,41 @@ def build_prompt(
         if recording.recorded_at
         else "?"
     )
+    schema = (
+        '{"title": "краткий заголовок до 70 символов", '
+        '"summary": "2–4 предложения о содержании", '
+        '"tags": ["3-6 коротких тегов"]'
+    )
+    if want_topic:
+        schema += (
+            ', "topic": "тема для папки: 1–3 слова, например «Работа», '
+            '«Учёба», «Личное»"'
+        )
+    schema += "}"
+
+    rules = [
+        "- Пиши по-русски, если текст по-русски.",
+        "- Теги: одно-два слова, без #, без пробелов (используй дефис).",
+        "- Не выдумывай факты, которых нет в тексте.",
+        "- Если текст бессмысленный, верни пустые строки и пустой список.",
+    ]
+    if want_topic:
+        rules.append(
+            "- topic — короткая устойчивая категория: похожие записи должны "
+            "получать одинаковую тему. Не делай тему слишком узкой."
+        )
+    instructions = (instructions or "").strip()
+    if instructions:
+        rules.append(
+            "Пожелания пользователя к оформлению (соблюдай их, если они не "
+            f"противоречат JSON): {instructions}"
+        )
+
     return (
         "Ты помогаешь вести заметки Obsidian по расшифровкам диктофона.\n"
         "Прочитай текст и верни СТРОГО один JSON-объект без пояснений и без markdown:\n"
-        '{"title": "краткий заголовок до 70 символов", '
-        '"summary": "2–4 предложения о содержании", '
-        '"tags": ["3-6 коротких тегов"]}\n\n'
-        "Правила:\n"
-        "- Пиши по-русски, если текст по-русски.\n"
-        "- Теги: одно-два слова, без #, без пробелов (используй дефис).\n"
-        "- Не выдумывай факты, которых нет в тексте.\n"
-        "- Если текст бессмысленный, верни пустые строки и пустой список.\n\n"
+        f"{schema}\n\n"
+        "Правила:\n" + "\n".join(rules) + "\n\n"
         f"Файл: {recording.file_name}\n"
         f"Дата записи: {moment}\n"
         f"Длительность: {transcript.duration:.0f} с\n"
@@ -93,6 +123,7 @@ def parse_response(payload: str) -> Enrichment:
 
     title = data.get("title")
     summary = data.get("summary")
+    topic = data.get("topic")
     raw_tags = data.get("tags")
     tags: list[str] = []
     if isinstance(raw_tags, list):
@@ -105,6 +136,7 @@ def parse_response(payload: str) -> Enrichment:
         if isinstance(summary, str) and summary.strip()
         else None,
         tags=tags,
+        topic=topic.strip() if isinstance(topic, str) and topic.strip() else None,
     )
 
 
@@ -177,6 +209,43 @@ class OllamaClient:
             raise LlmError("Ollama вернула пустой ответ")
         return content
 
+    def list_models(self) -> list[str]:
+        return list_models(self.base_url, timeout=min(self.timeout, 10.0))
+
+
+def list_models(
+    base_url: str = DEFAULT_BASE_URL, *, timeout: float = 10.0
+) -> list[str]:
+    """Список установленных моделей Ollama (``GET /api/tags``)."""
+    url = f"{base_url.rstrip('/')}/api/tags"
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        raise LlmError(
+            f"Ollama ответила HTTP {exc.code}: {detail or exc.reason}"
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise LlmError(
+            f"нет связи с Ollama по {base_url}. Запустите `ollama serve`."
+        ) from exc
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise LlmError("Ollama вернула не JSON при запросе моделей") from exc
+    models = data.get("models") if isinstance(data, dict) else None
+    names: list[str] = []
+    if isinstance(models, list):
+        for item in models:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name") or item.get("model")
+            if isinstance(name, str) and name.strip():
+                names.append(name.strip())
+    return sorted(dict.fromkeys(names), key=str.lower)
+
 
 def create_client(cfg: AppConfig) -> OllamaClient:
     settings = cfg.llm
@@ -197,7 +266,11 @@ def enrich(
     if not settings.enabled or settings.backend == "none":
         return None
     prompt = build_prompt(
-        recording, transcript, max_chars=settings.max_transcript_chars
+        recording,
+        transcript,
+        max_chars=settings.max_transcript_chars,
+        instructions=settings.notes_prompt,
+        want_topic=settings.sort_by_topic,
     )
     try:
         client = create_client(cfg)

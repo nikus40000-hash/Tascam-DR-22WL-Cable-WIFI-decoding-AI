@@ -102,6 +102,45 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("archive", data)
         self.assertEqual(data["automation"]["interval_minutes"], 15)
         self.assertFalse(data["automation"]["autostart"])
+        self.assertEqual(data["wifi"]["host"], "192.168.1.1")
+        self.assertEqual(data["wifi"]["port"], 8010)
+        self.assertTrue(data["wifi"]["autodiscover"])
+        self.assertTrue(data["llm"]["sort_by_topic"])
+        self.assertTrue(data["llm"]["add_tags"])
+        self.assertEqual(data["app"]["theme"], "light")
+        self.assertTrue(data["app"]["close_to_tray"])
+
+    def test_wifi_section(self) -> None:
+        cfg = config_from_dict({"wifi": {"host": "auto", "port": 8011}})
+        self.assertEqual(cfg.wifi.host, "auto")
+        self.assertEqual(cfg.wifi.port, 8011)
+        self.assertTrue(cfg.wifi.autodiscover)
+
+    def test_wifi_validation(self) -> None:
+        with self.assertRaisesRegex(ConfigError, "wifi.port"):
+            config_from_dict({"wifi": {"port": 70000}})
+        with self.assertRaisesRegex(ConfigError, "wifi.host"):
+            config_from_dict({"wifi": {"host": "  "}})
+        with self.assertRaisesRegex(ConfigError, "wifi.timeout"):
+            config_from_dict({"wifi": {"timeout": 0}})
+
+    def test_theme_validation(self) -> None:
+        cfg = config_from_dict({"app": {"theme": "dark"}})
+        self.assertEqual(cfg.app.theme, "dark")
+        with self.assertRaisesRegex(ConfigError, "app.theme"):
+            config_from_dict({"app": {"theme": "neon"}})
+
+    def test_llm_prompt_fields(self) -> None:
+        cfg = config_from_dict(
+            {
+                "llm": {
+                    "notes_prompt": "деловой стиль",
+                    "sort_by_topic": False,
+                }
+            }
+        )
+        self.assertEqual(cfg.llm.notes_prompt, "деловой стиль")
+        self.assertFalse(cfg.llm.sort_by_topic)
 
 
 if __name__ == "__main__":

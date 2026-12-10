@@ -37,6 +37,28 @@ def _safe_name(name: str) -> str:
     return base or "audio"
 
 
+def archive_names(cfg: AppConfig, db: Database) -> set[str]:
+    """Имена файлов (нижний регистр), которые уже есть в архиве или базе.
+
+    Нужны, чтобы после перезапуска не скачивать заново записи, которые уже
+    лежат в архиве, даже если база состояния была потеряна или размер файла
+    в таблице диктофона отличается от реального.
+    """
+    names: set[str] = set()
+    root = Path(cfg.archive.root)
+    if root.is_dir():
+        try:
+            for path in root.rglob("*"):
+                if path.is_file():
+                    names.add(path.name.casefold())
+        except OSError as exc:
+            log.warning("Не удалось прочитать архив %s: %s", root, exc)
+    for row in db.list():
+        if row.archive_path and Path(row.archive_path).is_file():
+            names.add(Path(row.archive_path).name.casefold())
+    return names
+
+
 @dataclass
 class WifiSyncReport:
     listed: int = 0
@@ -84,27 +106,26 @@ def sync_over_wifi(
         if not files:
             return report
 
+        existing = archive_names(cfg, db)
+        if existing:
+            progress(f"В архиве уже есть файлов: {len(existing)}")
+
         with tempfile.TemporaryDirectory(prefix="tascam-wifi-") as temp:
             staging = Path(temp) / "MUSIC"
             staging.mkdir(parents=True)
             for item in files:
-                relative = f"MUSIC/{_safe_name(item.name)}"
-                row = db.get_by_source(relative)
-                already = (
-                    row is not None
-                    and row.archive_path is not None
-                    and Path(row.archive_path).is_file()
-                    and row.size == item.size
-                )
-                if already and not force:
+                safe_name = _safe_name(item.name)
+                relative = f"MUSIC/{safe_name}"
+                if safe_name.casefold() in existing and not force:
                     report.skipped += 1
+                    progress(f"Уже в архиве, пропускаю: {safe_name}")
                     continue
                 if dry_run:
                     report.pending.append(relative)
                     progress(f"[dry-run] скачал бы {relative}")
                     continue
 
-                destination = staging / Path(relative).name
+                destination = staging / safe_name
                 if destination.exists():
                     # Одноимённые файлы в таблице — редкость, но не затираем.
                     destination = staging / f"{item.index:04d}_{destination.name}"
@@ -112,6 +133,7 @@ def sync_over_wifi(
                     progress(f"Скачивание {item.name} ({item.size} Б)")
                     client.download(item, destination)
                     report.downloaded += 1
+                    existing.add(safe_name.casefold())
                 except (WifiError, OSError) as exc:
                     log.warning("Не удалось скачать %s: %s", item.name, exc)
                     report.errors.append((item.name, str(exc)))

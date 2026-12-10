@@ -15,6 +15,7 @@ from tascam_notes.automation import (
     autostart_enabled,
     autostart_file,
     disable_autostart,
+    disable_autosync,
     enable_autostart,
     enable_autosync,
     task_status,
@@ -155,6 +156,21 @@ class AutomationTest(unittest.TestCase):
             self.assertRaisesRegex(AutomationError, "только для Windows"),
         ):
             enable_autostart(Path("config.toml"))
+
+    def test_disable_autosync_removes_runner(self) -> None:
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            runner = root / "auto-sync.vbs"
+            runner.write_text("x", encoding="utf-8")
+            with (
+                patch("tascam_notes.automation._runner_dir", return_value=root),
+                patch(
+                    "tascam_notes.automation.delete_task", return_value=True
+                ) as delete,
+            ):
+                self.assertTrue(disable_autosync())
+            delete.assert_called_once_with(TASK_SYNC)
+            self.assertFalse(runner.exists())
 
 
 if __name__ == "__main__":
