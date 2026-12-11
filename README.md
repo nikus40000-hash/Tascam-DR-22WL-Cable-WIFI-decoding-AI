@@ -1,78 +1,101 @@
 # tascam-notes
 
-Автоматическая цепочка для диктофона **Tascam DR-22WL**:
+**Version 0.1.1**
+
+Automatic pipeline for the **Tascam DR-22WL** recorder:
 
 ```
-диктофон (USB)  ->  архив на ПК  ->  расшифровка  ->  заметка Obsidian
-   MUSIC/*.WAV      SHA-256,          faster-whisper     YAML + Markdown
-                    без потерь        / OpenAI API       + таймкоды + теги
+recorder (USB)  ->  PC archive  ->  transcription  ->  Obsidian note
+  MUSIC/*.WAV       SHA-256,        faster-whisper     YAML + Markdown
+                    lossless        / OpenAI API       + timestamps + tags
 ```
 
-Программа находит диктофон как USB-накопитель, копирует только новые файлы,
-расшифровывает речь локально (или через облако), собирает структурированную
-заметку и кладёт её в ваш vault. Оригиналы с диктофона **не удаляются**
-без отдельной явной команды.
+The app detects the recorder as a USB drive, copies only new files, transcribes
+speech locally (or in the cloud), builds a structured note and writes it to your
+vault. Recordings on the recorder are **never deleted** without a separate
+explicit command.
+
+The DR-22WL and DR-44WL use the same DR Control protocol family. The DR-22WL
+is verified over USB and against a protocol emulator; the DR-44WL has not been
+tested on real hardware yet. This is not an official TASCAM product — see
+[Licenses and legal information](#licenses-and-legal-information).
 
 ---
 
-## Возможности
+## Features
 
-- **Синхронизация**: автоопределение диктофона по метке тома/папкам, копирование
-  с проверкой SHA-256, дедупликация по содержимому, журнал в SQLite.
-- **Надёжность**: копирование через `.part` + `os.replace`, повторная сверка
-  хэша, никакой перезаписи чужих файлов (суффиксы ` (2)`, ` (3)`).
-- **Дата записи**: читается из служебных чанков WAV (`bext` / iXML / `LIST INFO`),
-  затем из имени файла, и только потом из mtime — FAT-время через USB часто врёт.
-- **Расшифровка**: `faster-whisper` (по умолчанию), `openai-whisper`,
-  облачный OpenAI API для длинных файлов, `demo` для проверки цепочки.
-- **Таймкоды**: каждый сегмент сохраняется в JSON и попадает в заметку.
-- **Obsidian**: YAML frontmatter, теги по ключевым словам, ссылки на заметки
-  за тот же день, безопасные имена файлов, атомарная запись.
-- **Локальная модель (опционально)**: Ollama придумывает заголовок, краткое
-  содержание и теги — без облака и API-ключей.
-- **Графический интерфейс**: Tkinter — настройки, запуск, статус и Wi-Fi
-  в одном окне, без командной строки.
-- **Автозапуск и таймер**: запуск GUI при входе в Windows и обработка новых
-  записей каждые N минут через Планировщик заданий.
-- **Wi-Fi (экспериментально)**: чтение списка файлов и скачивание напрямую
-  с диктофона по протоколу DR Control (порт 8010).
-- **Никаких сюрпризов**: удаление с диктофона только через `prune-device --confirm`
-  с повторной проверкой хэшей.
+- **Sync**: auto-detect the recorder by volume label/folders, copy with SHA-256
+  verification, deduplicate by content, keep a SQLite log.
+- **Reliability**: copy via `.part` + `os.replace`, re-check the hash, never
+  overwrite someone else's files (suffixes ` (2)`, ` (3)`).
+- **Recording date**: read from WAV chunks (`bext` / iXML / `LIST INFO`), then
+  from the filename, and only then from mtime — FAT time over USB is often wrong.
+- **Transcription**: `faster-whisper` (default), `openai-whisper`, the OpenAI
+  cloud API for long files, `demo` for pipeline checks.
+- **Timestamps**: every segment is stored in JSON and included in the note.
+- **Obsidian**: YAML frontmatter, keyword-based tags, links to same-day notes,
+  safe filenames, atomic writes.
+- **Local LLM (optional)**: Ollama generates a title, summary and tags — no
+  cloud and no API keys.
+- **GUI**: modern Tkinter interface with light and dark themes; settings,
+  processing, status and Wi-Fi in a single window.
+- **Tray**: closing the window does not quit the app — it stays in the
+  notification area and keeps working. Exit via the tray icon menu.
+- **Ready-to-use build**: `TascamNotes.exe` (portable folder) and
+  `TascamNotesSetup.exe` (installer with shortcuts and an entry in
+  "Apps & features").
+- **Autostart and timer**: launch the GUI at Windows sign-in and process new
+  recordings every N minutes through Task Scheduler.
+- **Wi-Fi (experimental)**: list and download files directly from the recorder
+  using the DR Control protocol (port 8010). The recorder address is saved in
+  the config; autodiscovery verifies the saved address and falls back to
+  scanning the local network. Files already present in the archive are not
+  downloaded again — matching is done by filename, even if the state database
+  was lost.
+- **No surprises**: deleting from the recorder is only possible with
+  `prune-device --confirm` and a repeated hash check.
 
 ---
 
-## Требования
+## Requirements
 
-| Компонент | Зачем |
+| Component | Purpose |
 |---|---|
-| Python 3.11+ | сам пакет (`tomllib`, современный синтаксис) |
-| Python 3.11–3.12 | **рекомендуется** для `faster-whisper`/`openai-whisper` |
-| ffmpeg | MP3, нарезка длинных файлов (ставится сам через `imageio-ffmpeg`) |
-| Tkinter | графический интерфейс (входит в установщик python.org) |
-| Obsidian | пользоваться заметками |
+| Python 3.11+ | the package itself (`tomllib`, modern syntax) |
+| Python 3.11–3.13 | recommended for `faster-whisper`/`openai-whisper` |
+| ffmpeg | MP3 and splitting long files (installed automatically via `imageio-ffmpeg`) |
+| Tkinter | graphical interface (bundled with the python.org installer) |
+| pystray + Pillow | system tray icon (optional, included in the EXE) |
+| Obsidian | to use the generated notes |
 
-> **Важно про Python 3.13+.** У `ctranslate2` (движок faster-whisper) и `torch`
-> колёса под самые новые версии Python выходят с задержкой. Если `pip install
-> faster-whisper` не находит пакет — создайте venv на Python 3.11/3.12:
+> **A note about Python 3.13+.** Wheels for `ctranslate2` (faster-whisper's
+> engine) and `torch` are sometimes published later for the newest Python
+> versions. The project's build environment uses Python 3.13 (`.venv313`) and
+> works, but if `pip install faster-whisper` cannot find a package, create a
+> venv on Python 3.11/3.12:
 >
 > ```powershell
-> py -0p                      # какие версии Python установлены
+> py -0p                      # list installed Python versions
 > py -3.12 -m venv .venv
 > .venv\Scripts\activate
 > python -m pip install -U pip
 > pip install -e ".[faster]"
 > ```
 >
-> Проверить окружение: `tascam-notes doctor`. Бэкенды `demo` и `openai-api`
-> работают на любой версии Python.
+> Check the environment with `tascam-notes doctor`. The `demo` and `openai-api`
+> backends work on any Python version.
 
-`ffmpeg` ставится автоматически как зависимость `imageio-ffmpeg`; если в PATH
-уже есть системный ffmpeg, программа предпочтёт его. Для MP3 и облачной
-нарезки ffmpeg обязателен.
+`ffmpeg` is installed automatically as a dependency of `imageio-ffmpeg`; if a
+system `ffmpeg` is already in `PATH`, the app prefers it. ffmpeg is required for
+MP3 and for cloud splitting.
+
+> The ffmpeg binary bundled by the current `imageio-ffmpeg` package is a GPLv3
+> build. See [Licenses and legal information](#licenses-and-legal-information)
+> before redistributing the EXE.
 
 ---
 
-## Установка
+## Installation
 
 ```powershell
 cd tascam-notes
@@ -80,31 +103,32 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate
 
 python -m pip install -U pip
-pip install -e ".[faster]"      # локальная расшифровка
-# или: pip install -e ".[cloud]"  # облако OpenAI
-# или: pip install -e .           # только sync + demo
+pip install -e ".[faster]"      # local transcription
+# or: pip install -e ".[cloud]"  # OpenAI cloud
+# or: pip install -e .           # sync + demo only
 ```
 
-Создать конфиг:
+Create a config:
 
 ```powershell
 tascam-notes init-config
-# файл появится в %APPDATA%\tascam-notes\config.toml
+# the file appears at %APPDATA%\tascam-notes\config.toml
 ```
 
-Откройте его и поправьте как минимум:
+Open it and set at least:
 
 ```toml
 [obsidian]
-vault = "C:\\Users\\One\\Documents\\МойVault"
+vault = "C:\\Users\\One\\Documents\\MyVault"
 
 [archive]
 root = "D:\\Audio\\TascamArchive"
 ```
 
-Полный список параметров с комментариями — в [`config.example.toml`](config.example.toml).
+The full parameter list with comments is in
+[`config.example.toml`](config.example.toml).
 
-Проверка:
+Check the setup:
 
 ```powershell
 tascam-notes doctor
@@ -112,241 +136,312 @@ tascam-notes doctor
 
 ---
 
-## Графический интерфейс
+## Graphical interface
 
-Самый простой путь — двойной щелчок по **`run.cmd`** (или `tascam-notes.cmd`)
-в папке проекта. Откроется окно, где можно:
+The easiest way is to double-click **`run.cmd`** (or `tascam-notes.cmd`) in the
+project folder. The window lets you:
 
-- выбрать папки архива и Obsidian vault, путь к диктофону;
-- выбрать бэкенд расшифровки, модель и язык;
-- проверить окружение и найти диктофон;
-- нажать **«Запустить всё»** — синхронизация, расшифровка и заметки;
-- посмотреть статус записей и журнал;
-- работать с Wi-Fi: список файлов и загрузка нового.
+- choose the archive folder, the Obsidian vault and the recorder path;
+- choose the transcription backend, model and language;
+- check the environment and detect the recorder;
+- press **«Запустить всё»** (“Run everything”) to sync, transcribe and build
+  notes;
+- view recording status and the log;
+- switch between light and dark themes with the button in the header;
+- work with Wi-Fi: save the address, find the recorder automatically, list
+  files and download new ones;
+- open **«О программе»** (“About”) in the header for the version, the TASCAM
+  disclaimer and a button that opens the bundled `licenses` folder.
 
-При первом запуске конфиг создаётся автоматически в
-`%APPDATA%\tascam-notes\config.toml`, поэтому ошибка «конфигурация не найдена»
-больше не мешает. Если `run.cmd` запущен с аргументами, он работает как CLI.
+The interface itself is in Russian. The selected theme is stored as
+`app.theme` in the config and restored on the next launch.
 
-То же окно можно открыть командой:
+By default, closing the window hides the app to the tray. To quit completely,
+click the notification-area icon and choose **«Выход»** (“Exit”). This behaviour
+can be disabled on the **«Автозапуск и таймер»** (“Autostart and timer”) tab.
+
+On first launch the config is created automatically at
+`%APPDATA%\tascam-notes\config.toml`, so the “configuration not found” error no
+longer blocks startup. If `run.cmd` is launched with arguments, it behaves as
+the CLI.
+
+The same window can be opened with:
 
 ```powershell
 tascam-notes gui
-python main.py            # из IDE/отладчика, открывает GUI
+python main.py            # from an IDE/debugger, opens the GUI
 ```
 
-В VS Code уже есть готовые конфигурации запуска (`.vscode/launch.json`):
-«Tascam Notes: GUI», «Tascam Notes: статус», «Tascam Notes: тесты».
-Файл `src/tascam_notes/cli.py` теперь тоже можно запускать напрямую из
-отладчика — он сам подхватывает пакет.
+Ready-made launch configurations are available in VS Code
+(`.vscode/launch.json`): “Tascam Notes: GUI”, “Tascam Notes: status”,
+“Tascam Notes: tests”. `src/tascam_notes/cli.py` can also be run directly from
+the debugger — it adds the package to the path itself.
 
 ---
 
-## Автозапуск и таймер
+## Building the EXE and the installer
 
-В GUI есть вкладка **«Автозапуск и таймер»**:
-
-- **«Запускать Tascam Notes при входе в Windows»** — создаёт скрытый
-  VBS-скрипт в папке «Автозагрузка» пользователя (без прав администратора и без
-  окна консоли).
-- **«Автоматически обрабатывать новые записи»** — создаёт задачу в Планировщике
-  Windows: каждые N минут запускается `run` (архив + расшифровка + заметки)
-  или только `sync`.
-- Кнопка **«Применить»** создаёт/удаляет задачи, **«Обновить статус»** показывает
-  состояние и время следующего запуска.
-
-То же самое из командной строки:
+The build runs in a separate `.venv313` environment (it contains PyInstaller,
+Pillow, pystray and the transcription backends):
 
 ```powershell
-tascam-notes autostart on            # запуск GUI при входе в Windows
+cd tascam-notes
+.venv313\Scripts\python.exe -m pip install -e ".[build,faster]"
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1
+```
+
+Output:
+
+- `dist\TascamNotes\TascamNotes.exe` — portable build (starts immediately,
+  creates its config on first launch; the folder can be renamed or moved);
+- `dist\TascamNotesSetup.exe` — installer (built with the `-Installer` flag):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1 -Installer
+```
+
+The installer copies the app to
+`%LOCALAPPDATA%\Programs\Tascam Notes`, creates Start Menu and Desktop
+shortcuts and adds an entry to “Apps & features”. User settings and the state
+database live separately in `%APPDATA%` and `%LOCALAPPDATA%\tascam-notes`, so
+upgrading the app does not touch them.
+
+The first launch of the built EXE may take 20–40 seconds while Windows checks
+the large transcription libraries. Subsequent launches are noticeably faster.
+If antivirus blocks the build, add the `dist` folder to its exclusions.
+
+The icon is generated by `scripts\make_icon.py`; PyInstaller specs live in the
+`packaging` folder.
+
+---
+
+## Autostart and timer
+
+The GUI has an **«Автозапуск и таймер»** tab:
+
+- **«Запускать Tascam Notes при входе в Windows»** (“Launch Tascam Notes at
+  Windows sign-in”) creates a hidden VBS script in the user's Startup folder
+  (no administrator rights and no console window).
+- **«Автоматически обрабатывать новые записи»** (“Process new recordings
+  automatically”) creates a Task Scheduler task: every N minutes it runs `run`
+  (archive + transcription + notes) or only `sync`.
+- **«Применить»** (“Apply”) creates/removes the tasks, **«Обновить статус»**
+  (“Refresh status”) shows their state and next run time.
+
+The same from the command line:
+
+```powershell
+tascam-notes autostart on            # launch the GUI at Windows sign-in
 tascam-notes autostart off
 tascam-notes autostart status
 
-tascam-notes autosync on --interval 15   # каждые 15 минут
+tascam-notes autosync on --interval 15   # every 15 minutes
 tascam-notes autosync on --interval 30 --sync-only
 tascam-notes autosync off
 tascam-notes autosync status
 ```
 
-Важно:
+Notes:
 
-- ПК должен быть включён, пользователь — войти в систему; задача работает от
-  вашего имени без администратора.
-- Диктофон должен быть подключён по USB. Wi-Fi в фоне не используется: для него
-  нужно вручную подключиться к сети диктофона.
-- Запуск идёт через `pythonw.exe`, поэтому окна консоли нет. Ошибки пишутся в
-  `%LOCALAPPDATA%\tascam-notes\logs\app.log`, а также в
-  `logs\scheduler.log`, если используете `scripts\daily.ps1`.
-- Если ноутбук спал, ближайший запуск произойдёт после пробуждения.
+- The PC must be on and the user signed in; the task runs as your account
+  without administrator rights.
+- The recorder must be connected over USB. Wi-Fi is not used in the background:
+  you have to join the recorder's network manually.
+- Launch goes through `pythonw.exe`, so there is no console window. Errors are
+  written to `%LOCALAPPDATA%\tascam-notes\logs\app.log` and to
+  `logs\scheduler.log` if you use `scripts\daily.ps1`.
+- If the laptop was asleep, the next run happens after wake-up.
 
 ---
 
-## Быстрый старт
+## Quick start
 
-1. Подключите диктофон кабелем — DR-22WL определится как USB-накопитель
-   (USB mass storage). В проводнике появится диск, обычно с меткой `DR-22WL`
-   и папками `MUSIC` / `UTILITY`.
-2. Проверьте, что файлы видны:
+1. Connect the recorder with a cable — the DR-22WL appears as a USB mass
+   storage drive (usually with the `DR-22WL` label and `MUSIC` / `UTILITY`
+   folders).
+2. Make sure the files are visible:
 
    ```powershell
-   tascam-notes scan            # или: tascam-notes scan --device D:\
+   tascam-notes scan            # or: tascam-notes scan --device D:\
    ```
 
-3. Полный цикл:
+3. Run the full pipeline:
 
    ```powershell
    tascam-notes run
    ```
 
-   То же самое можно сделать двойным щелчком по `run.cmd` в папке проекта:
-   без аргументов он открывает графический интерфейс, а с аргументами
-   работает как команда `run`.
+   You can also double-click `run.cmd` in the project folder: without arguments
+   it opens the GUI, with arguments it runs the `run` command.
 
-4. Заметки появятся в `<vault>\Recordings\`.
+4. Notes appear in `<vault>\Recordings\`.
 
-Если модель Whisper ещё не установлена, поставьте в конфиге
-`backend = "demo"` — вся цепочка (копирование, таймкоды, заметка) отработает
-без модели. Это же удобно для проверки настроек.
+If the Whisper model is not installed yet, set `backend = "demo"` in the config
+— the whole pipeline (copy, timestamps, note) works without a model. This is
+also handy for checking settings.
 
 ---
 
-## Команды
+## Commands
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `tascam-notes gui` | графический интерфейс (не требует готового конфига) |
-| `tascam-notes autostart on\|off\|status` | запуск GUI при входе в Windows |
-| `tascam-notes autosync on\|off\|status` | обработка новых записей по таймеру |
-| `tascam-notes doctor` | проверяет Python, пути, ffmpeg, бэкенд, диктофон |
-| `tascam-notes device` | показывает найденный диктофон и число файлов |
-| `tascam-notes scan` | таблица файлов на устройстве и их статус |
-| `tascam-notes sync` | копирует новое в архив (`--dry-run`, `--force`) |
-| `tascam-notes transcribe` | расшифровывает архив (`--file REC_0042`, `--force`) |
-| `tascam-notes notes` | пересобирает заметки из готовых JSON-расшифровок |
-| `tascam-notes run` | всё сразу: sync + transcribe + notes |
-| `tascam-notes status` | состояние базы и последние записи |
-| `tascam-notes prune-device --confirm` | **удаляет** с диктофона уже архивированное |
-| `tascam-notes wifi-scan` | (эксперим.) список файлов по Wi-Fi |
-| `tascam-notes wifi-sync` | (эксперим.) скачать новое по Wi-Fi в архив |
-| `tascam-notes wifi-sync --process` | (эксперим.) Wi-Fi → архив → расшифровка → заметка |
-| `tascam-notes wifi-download N` | (эксперим.) скачать файл по Wi-Fi |
-| `tascam-notes init-config` | создаёт стартовый `config.toml` |
+| `tascam-notes gui` | graphical interface (does not require an existing config) |
+| `tascam-notes autostart on\|off\|status` | launch the GUI at Windows sign-in |
+| `tascam-notes autosync on\|off\|status` | process new recordings on a timer |
+| `tascam-notes doctor` | checks Python, paths, ffmpeg, backend, recorder |
+| `tascam-notes device` | shows the detected recorder and file count |
+| `tascam-notes scan` | table of files on the device and their status |
+| `tascam-notes sync` | copies new files to the archive (`--dry-run`, `--force`) |
+| `tascam-notes transcribe` | transcribes the archive (`--file REC_0042`, `--force`) |
+| `tascam-notes notes` | rebuilds notes from existing JSON transcripts |
+| `tascam-notes run` | everything: sync + transcribe + notes |
+| `tascam-notes status` | database state and recent recordings |
+| `tascam-notes prune-device --confirm` | **deletes** already archived files from the recorder |
+| `tascam-notes wifi-scan` | (experimental) list files over Wi-Fi |
+| `tascam-notes wifi-sync` | (experimental) download new files over Wi-Fi into the archive |
+| `tascam-notes wifi-sync --process` | (experimental) Wi-Fi → archive → transcription → note |
+| `tascam-notes wifi-download N` | (experimental) download one file over Wi-Fi |
+| `tascam-notes init-config` | creates a starter `config.toml` |
 
-Глобальные флаги: `-c PATH` (конфиг), `-v` (подробные логи).
-Лог пишется в `%LOCALAPPDATA%\tascam-notes\logs\app.log`.
+Global flags: `-c PATH` (config), `-v` (verbose logging).
+The log is written to `%LOCALAPPDATA%\tascam-notes\logs\app.log`.
 
 ---
 
-## Как устроена синхронизация
+## How sync works
 
-- Сканируются папки из `device.folders` (`MUSIC`, `REC`, `RECORD`, `$RECORD`).
-- Ключ записи — относительный путь вида `MUSIC/DR_0001.WAV`, поэтому смена
-  буквы диска ничего не ломает.
-- Новый файл хэшируется (SHA-256) и копируется в
-  `<archive.root>/<год>/<месяц>/<имя>` (шаблон `archive.layout`).
-- Если такой хэш уже есть под другим именем — файл помечается `duplicate`
-  и второй раз не копируется.
-- Если имя занято другим содержимым — добавляется ` (2)`, ` (3)`.
-- После копирования хэш сверяется ещё раз (можно отключить `archive.verify`).
-- Повторный запуск не копирует уже известные файлы. `--force` перечитывает всё.
-- **С диктофона ничего не удаляется.** Только `prune-device --confirm`,
-  и только после повторной сверки размера и SHA-256 архива и оригинала.
+- Folders listed in `device.folders` are scanned (`MUSIC`, `REC`, `RECORD`,
+  `$RECORD`).
+- A recording's key is a relative path like `MUSIC/DR_0001.WAV`, so changing
+  the drive letter does not break anything.
+- A new file is hashed (SHA-256) and copied to
+  `<archive.root>/<year>/<month>/<name>` (the `archive.layout` template).
+- If the same hash already exists under another name, the file is marked
+  `duplicate` and not copied again.
+- If a name is taken by different content, ` (2)`, ` (3)` is appended.
+- After copying, the hash is verified once more (can be disabled with
+  `archive.verify`).
+- Re-running does not copy files that are already known. `--force` re-reads
+  everything.
+- **Nothing is deleted from the recorder.** Only `prune-device --confirm`, and
+  only after re-checking size and SHA-256 of both the archive copy and the
+  original.
 
-Состояние хранится в SQLite (`app.state_db`): статусы `discovered`, `copied`,
-`duplicate`, `transcribed`, `noted`, `error`, `pruned`, пути и текст ошибок.
+State is stored in SQLite (`app.state_db`): statuses `discovered`, `copied`,
+`duplicate`, `transcribed`, `noted`, `error`, `pruned`, paths and error text.
 
-### Особенности Tascam DR-22WL
+### Tascam DR-22WL / DR-44WL specifics
 
-- Записи лежат в `MUSIC`; служебная папка `UTILITY` не сканируется.
-  Если вы выбрали другую папку — добавьте её в `device.folders`.
-- Имена файлов настраиваются на диктофоне: `<префикс>_0001.WAV`, где префикс —
-  пользовательское слово или дата. Сканеру имя не важно, он берёт все WAV/MP3;
-  дата при наличии извлекается из имени, иначе из `bext`, иначе из mtime.
-- Дата/время записи берётся из `bext`/iXML внутри WAV. Это надёжнее mtime:
-  FAT32 и копирование могут сдвигать время.
-- **Wi-Fi (экспериментально)**: диктофон умеет отдавать файлы по протоколу
-  DR Control (TCP 8010). Команды `wifi-scan` и `wifi-download` читают список
-  и скачивают файл, ничего не удаляя. Подробности — в разделе «Wi-Fi».
-  Основной путь всё равно USB: он быстрее и не разряжает диктофон.
-- Перед отключением кабеля делайте «Безопасное извлечение» в Windows.
+- Recordings live in `MUSIC`; the service folder `UTILITY` is not scanned.
+  If you use another folder, add it to `device.folders`.
+- File names are configured on the recorder: `<prefix>_0001.WAV`, where the
+  prefix is a custom word or a date. The scanner does not care about the name;
+  it takes all WAV/MP3 files. The date is extracted from the name if present,
+  otherwise from `bext`, otherwise from mtime.
+- The recording date/time comes from `bext`/iXML inside the WAV file. This is
+  more reliable than mtime: FAT32 and copying can shift time.
+- **Wi-Fi (experimental)**: the recorder can serve files over the DR Control
+  protocol (TCP 8010). `wifi-scan` and `wifi-download` read the list and
+  download a file without deleting anything. See the “Wi-Fi” section.
+  USB remains the primary path: it is faster and does not drain the recorder.
+- Always use “Safely Remove Hardware” in Windows before unplugging the cable.
 
-### Wi-Fi (экспериментально)
+### Wi-Fi (experimental)
 
-Протокол DR Control восстановлен сообществом
-([openDR-Remote](https://github.com/dtgriscom/openDR-Remote)): диктофон создаёт
-точку доступа, ПК подключается к ней, обмен идёт бинарными пакетами с
-сигнатурой `DR` по TCP-порту `8010`.
+The DR Control protocol was reverse-engineered by the community
+([openDR-Remote](https://github.com/dtgriscom/openDR-Remote)): the recorder
+creates an access point, the PC joins it, and data is exchanged as binary
+packets with the `DR` signature over TCP port `8010`.
 
-1. На диктофоне включите Wi-Fi в режиме **TO DEVICE** (точка доступа).
-2. Подключите компьютер к сети диктофона (пароль показан на экране).
-3. Посмотрите файлы, скачайте нужный или заберите всё новое:
+1. Enable Wi-Fi on the recorder in **TO DEVICE** mode (access point).
+2. Connect the computer to the recorder's network (the password is shown on
+   its screen).
+3. List files, download one file, or fetch everything new:
 
    ```powershell
    tascam-notes wifi-scan
    tascam-notes wifi-download 8 --out D:\Audio\incoming
-   tascam-notes wifi-sync --dry-run     # что будет скачано
-   tascam-notes wifi-sync               # скачать и разложить в архив
-   tascam-notes wifi-sync --process     # скачать + расшифровать + заметки
+   tascam-notes wifi-sync --dry-run     # what would be downloaded
+   tascam-notes wifi-sync               # download and place into the archive
+   tascam-notes wifi-sync --process     # download + transcribe + notes
    ```
 
-   `--process` делает всю цепочку за один запуск: после скачивания сразу
-   расшифровывает новые записи и собирает заметки Obsidian.
+   `--process` runs the whole chain in one go: after downloading it
+   immediately transcribes new recordings and builds Obsidian notes.
 
-`wifi-sync` скачивает файлы во временную папку `MUSIC`, прогоняет их через
-тот же код, что и USB (SHA-256, дедупликация, даты из WAV), и только потом
-удаляет временную копию. Поэтому повторный запуск ничего не качает второй раз,
-а записи, уже пришедшие по USB, не дублируются.
+`wifi-sync` downloads files into a temporary `MUSIC` folder, runs them through
+the same code as USB (SHA-256, deduplication, dates from WAV), and only then
+removes the temporary copy. Before downloading, filenames are compared with the
+actual archive contents (and the state database): if a recording is already in
+the archive, it is skipped. That is why restarting the app does not download
+anything twice, and recordings that already arrived over USB are not
+duplicated.
 
-По умолчанию используется адрес `192.168.1.1:8010`; другой можно задать
-флагами `--host` и `--port`. Скачивание идёт во временный `.part`, затем
-файл переименовывается; размер сверяется с таблицей файлов.
+Autodiscovery checks the saved address, the default gateway, `192.168.1.1` and
+the local `/24` subnet, then confirms a candidate with a `DR` handshake. If the
+saved address does not respond, the search continues across the network — even
+when the config contains `192.168.1.1` (a common case: that is the home
+router's address). With `autodiscover = true`, the discovered address is saved
+to the config. The `--host` and `--port` flags still override the config and
+disable autodiscovery for that run.
 
-Что уже реализовано: рукопожатие, таблица файлов, скачивание по индексу,
-FAT-дата записи и автоматическая передача в архив через `wifi-sync`. Чего нет:
-удаление и переименование по Wi-Fi (сознательно). Живая проверка на железе пока
-не проводилась: протокол покрыт тестами с эмулятором диктофона и сверен с
-публичными pcap-записями, но терминация таблицы на разных прошивках может
-отличаться. Если `wifi-scan` зависает — пришлите лог, поправим разбор.
+On the GUI's **«Wi-Fi»** tab you can edit and save the address and find the
+recorder automatically; the discovered address is filled into the field.
+
+Downloads go to a temporary `.part` file and are then renamed; the size is
+checked against the file table.
+
+What is implemented: handshake, file table, download by index, FAT recording
+date and automatic transfer into the archive via `wifi-sync`. What is missing:
+delete and rename over Wi-Fi (intentionally). Live hardware verification on the
+DR-22WL has not been performed yet: the protocol is covered by tests with a
+recorder emulator and compared against public pcap captures, but the table
+terminator may differ on some firmware versions. If `wifi-scan` hangs, send the
+log and we will fix the parser.
 
 ---
 
-## Расшифровка
+## Transcription
 
-### Локально (по умолчанию)
+### Locally (default)
 
 ```toml
 [whisper]
 backend = "faster-whisper"
 model = "small"          # tiny / base / small / medium / large-v3
-language = "ru"          # "auto" — автоопределение
+language = "ru"          # "auto" — automatic detection
 device = "auto"          # cpu / cuda
-compute_type = "int8"    # для GPU: float16 или int8_float16
+compute_type = "int8"    # for GPU: float16 or int8_float16
 vad = true
 ```
 
-Модель скачается при первом запуске (интернет нужен один раз). Ориентиры для
-русской речи на CPU: `small` — разумный баланс, `medium` — заметно точнее и
-медленнее, `large-v3` — лучше всего, но требует много RAM/VRAM.
+The model is downloaded on first use (internet is needed once). Rough guidance
+for Russian speech on CPU: `small` is a reasonable balance, `medium` is
+noticeably more accurate and slower, `large-v3` is the best but needs a lot of
+RAM/VRAM.
 
-Другой язык: `language = "en"` или `"auto"`.
+Another language: `language = "en"` or `"auto"`.
 
-### Если расшифровка неточная
+### If the transcription is inaccurate
 
-- **Поднимите модель.** `tiny` хорош для быстрой проверки, но на русском часто
-  путает окончания и имена. Начните с `small`, для важных встреч — `medium`.
-- **Задайте подсказку.** В GUI есть поле «Подсказка», в конфиге —
-  `whisper.initial_prompt`. Перечислите имена, термины и тему встречи:
+- **Use a bigger model.** `tiny` is good for quick checks, but often confuses
+  endings and names in Russian. Start with `small`; for important meetings use
+  `medium`.
+- **Set a hint.** The GUI has a “Hint” field; in the config it is
+  `whisper.initial_prompt`. List names, terms and the meeting topic:
   ```toml
-  initial_prompt = "Встреча по проекту Tascam, участники: Иван, Мария, Сергей. Термины: Obsidian, Whisper, диктофон DR-22WL."
+  initial_prompt = "Project Tascam meeting, participants: Ivan, Maria, Sergey. Terms: Obsidian, Whisper, recorder DR-22WL."
   ```
-- **Укажите язык явно** (`language = "ru"`), не `auto`, если запись на русском.
-- **Проверьте запись.** Whisper хуже разбирает шум, эхо и речь вдали от
-  микрофона. На диктофоне лучше выбирать моно/стерео с учётом источника звука.
-- **Для faster-whisper** попробуйте `beam_size = 5` (уже по умолчанию),
-  `vad = true` и `compute_type = "float16"` при наличии GPU.
-- **Длинные паузы** можно резать, но `vad = true` обычно справляется сам.
+- **Specify the language explicitly** (`language = "ru"`) instead of `auto` if
+  the recording is in Russian.
+- **Check the recording.** Whisper handles noise, echo and distant speech
+  worse. On the recorder, choose mono/stereo according to the sound source.
+- **For faster-whisper**, try `beam_size = 5` (already the default), `vad =
+  true` and `compute_type = "float16"` if you have a GPU.
+- **Long pauses** can be cut, but `vad = true` usually handles them.
 
-### Облако (OpenAI)
+### Cloud (OpenAI)
 
 ```toml
 [whisper]
@@ -365,32 +460,34 @@ $env:OPENAI_API_KEY = "sk-..."
 tascam-notes transcribe --file REC_0042
 ```
 
-Файлы больше лимита автоматически режутся ffmpeg на части; таймкоды склеиваются
-со смещением. Ключ в конфиг не пишется — только имя переменной окружения.
+Files larger than the limit are automatically split by ffmpeg; timestamps are
+merged with an offset. The key is never written to the config — only the
+environment variable name is.
 
 ### Yandex SpeechKit
 
-Пока **TODO**: нужен асинхронный API + Object Storage. Бэкенд зарегистрирован,
-но при выборе выдаёт понятную ошибку. Для длинных записей используйте
-`faster-whisper` или OpenAI API.
+**TODO** for now: it needs an async API plus Object Storage. The backend is
+registered but returns a clear error when selected. For long recordings use
+`faster-whisper` or the OpenAI API.
 
-### Диаризация (кто говорил)
+### Diarization (who spoke)
 
-**TODO.** Сегменты уже имеют поле `speaker` (в JSON и в рендере заметки), но
-определение спикеров не реализовано. Если включить `whisper.diarization = true`,
-в заметку добавляется явная пометка, а не тихо теряется информация.
+**TODO.** Segments already have a `speaker` field (in JSON and in the note
+rendering), but speaker detection is not implemented. If you enable
+`whisper.diarization = true`, the note gets an explicit note about it instead of
+silently losing information.
 
 ---
 
-## Локальная модель для заметок (Ollama)
+## Local model for notes (Ollama)
 
-Расшифровка уже полностью локальна. Дополнительно можно попросить локальную
-LLM (например, `qwen3.6:35b-a3b` в Ollama) придумать заголовок, краткое
-содержание и теги. Никаких API-ключей и интернета не нужно.
+Transcription is already fully local. Optionally, you can ask a local LLM
+(e.g. `qwen3.6:35b-a3b` in Ollama) to suggest a title, a short summary and tags.
+No API keys or internet are required.
 
 ```powershell
-ollama serve                 # если ещё не запущен
-ollama pull qwen3.6:35b-a3b  # один раз
+ollama serve                 # if not running yet
+ollama pull qwen3.6:35b-a3b  # once
 ```
 
 ```toml
@@ -406,32 +503,31 @@ add_summary = true
 add_tags = true
 ```
 
-Что меняется в заметке:
+What changes in the note:
 
-- заголовок и имя файла берутся из `title`, если модель его предложила;
-- появляется блок `## Краткое содержание` и поле `summary` в frontmatter;
-- теги модели добавляются к `default_tags` и `tag_rules` (нормализуются:
-  нижний регистр, пробелы -> дефис, `#` убирается);
-- в frontmatter появляется `enriched_with: "имя-модели"`.
+- the title and filename come from `title` if the model suggested one;
+- a `## Summary` block and a `summary` frontmatter field appear;
+- model tags are added to `default_tags` and `tag_rules` (normalised:
+  lowercase, spaces → hyphen, leading `#` removed);
+- frontmatter gets `enriched_with: "<model-name>"`.
 
-Если Ollama не запущена, модель не скачана или вернула мусор, программа пишет
-предупреждение в лог и строит обычную заметку — пайплайн не падает. Модель
-вызывается только при создании заметки; готовые заметки не трогаются без
-`--force`.
+If Ollama is not running, the model is not downloaded, or it returns garbage,
+the app logs a warning and builds a regular note — the pipeline does not crash.
+The model is called only when creating a note; existing notes are left alone
+unless you pass `--force`.
 
-> Для больших моделей вроде 35B нужно много RAM/VRAM; на слабой машине
-> используйте модель поменьше (`qwen3:8b`, `llama3.1:8b` и т.п.) или оставьте
-> `enabled = false`.
+> Large models like 35B need a lot of RAM/VRAM; on a weak machine use a smaller
+> model (`qwen3:8b`, `llama3.1:8b`, etc.) or keep `enabled = false`.
 
 ---
 
-## Заметка Obsidian
+## Obsidian note
 
-Пример (сокращён):
+Example (abridged):
 
 ```markdown
 ---
-title: "Планёрка по кварталу"
+title: "Quarterly planning meeting"
 date: 2025-01-15
 time: "14:30"
 duration: "00:45:12"
@@ -452,83 +548,82 @@ created: "2025-01-15T15:20:03"
 aliases: []
 ---
 
-# Планёрка по кварталу
+# Quarterly planning meeting
 
-> [!info]- Параметры записи
-> - **Дата:** 2025-01-15 14:30
-> - **Длительность:** 00:45:12
-> - **Файл:** `REC_0042.WAV`
-> - **Расшифровка:** `faster-whisper/small`
-> - **Язык:** ru
+> [!info]- Recording details
+> - **Date:** 2025-01-15 14:30
+> - **Duration:** 00:45:12
+> - **File:** `REC_0042.WAV`
+> - **Transcription:** `faster-whisper/small`
+> - **Language:** ru
 
-## Начало записи
+## Start of recording
 
 …
 
-## Расшифровка
+## Transcript
 
-- **00:00:00** Встреча началась, все подключились.
-- **00:00:12** Обсудили план работ на квартал.
-- **00:01:35** Назначили ответственных и сроки.
+- **00:00:00** The meeting started, everyone joined.
+- **00:00:12** We discussed the quarterly work plan.
+- **00:01:35** Assigned owners and deadlines.
 
-## Связи
+## Related
 
-- [[2025-01-15 10-00 - План на квартал]] — План на квартал
+- [[2025-01-15 10-00 - Quarterly plan]] — Quarterly plan
 ```
 
-Настройки:
+Settings:
 
-| Параметр | Значение |
+| Parameter | Value |
 |---|---|
 | `filename_template` | `{{date}}`, `{{time}}`, `{{title}}`, `{{slug}}`, `{{source}}` |
-| `default_tags` | базовые теги |
-| `tag_rules` | ключевое слово -> список тегов |
-| `include_summary` | короткий фрагмент в начале |
-| `timestamps_table` | дублировать расшифровку таблицей |
-| `link_same_day` | ссылки на заметки за тот же день |
-| `embed_audio` + `audio_link_prefix` | вставить `![[...]]` на аудио |
+| `default_tags` | base tags |
+| `tag_rules` | keyword → list of tags |
+| `include_summary` | short excerpt at the top |
+| `timestamps_table` | duplicate the transcript as a table |
+| `link_same_day` | links to notes from the same day |
+| `embed_audio` + `audio_link_prefix` | insert `![[...]]` for the audio file |
 
-`time` в имени файла — `14-30` (двоеточие в именах Windows запрещено).
-Если две записи совпали по дате/времени и заголовку, вторая получит ` (2)`.
-Повторный запуск не перезаписывает существующие заметки без `--force`.
+`time` in filenames is `14-30` (colons are forbidden in Windows filenames).
+If two recordings have the same date/time and title, the second gets ` (2)`.
+Re-running does not overwrite existing notes without `--force`.
 
-> Ссылка на аудио в заметке работает, только если файл доступен внутри vault
-> (например, через `audio_link_prefix = "Attachments/"` и вашу синхронизацию
-> архива) либо если Obsidian умеет открыть абсолютный путь. По умолчанию
-> вставка выключена.
+> An audio link in a note works only if the file is available inside the vault
+> (for example via `audio_link_prefix = "Attachments/"` and your archive sync)
+> or if Obsidian can open an absolute path. Insertion is disabled by default.
 
 ---
 
-## Автоматизация (Планировщик задач Windows)
+## Automation (Windows Task Scheduler)
 
-Основной способ — вкладка **«Автозапуск и таймер»** в GUI или команды
-`tascam-notes autostart` / `tascam-notes autosync` (см. выше).
+The main way is the **«Автозапуск и таймер»** tab in the GUI or the
+`tascam-notes autostart` / `tascam-notes autosync` commands (see above).
 
-Если нужен именно ежедневный запуск в фиксированное время, есть отдельный
-сценарий. `scripts/daily.ps1` запускает `run` с вашим конфигом и venv.
-Зарегистрировать ежедневный запуск в 19:00:
+If you need a daily run at a fixed time, there is a separate script.
+`scripts/daily.ps1` runs `run` with your config and venv. To register a daily
+run at 19:00:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\register-task.ps1 -Time 19:00
 ```
 
-Или вручную:
+Or manually:
 
 ```powershell
 schtasks /Create /SC DAILY /TN "Tascam Notes Daily" /ST 19:00 ^
   /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\path\to\tascam-notes\scripts\daily.ps1"
 ```
 
-Задача называется **Tascam Notes Daily** и не конфликтует с интервальной
-**Tascam Notes Sync** из GUI/CLI.
+The task is called **Tascam Notes Daily** and does not conflict with the
+interval task **Tascam Notes Sync** from the GUI/CLI.
 
-Диктофон должен быть подключён и в режиме хранилища. Если его нет, `run`
-завершится с кодом 3 и записью в лог — это нормально для задачи по расписанию.
-Можно повесить запуск на вход в систему (`-Trigger` в скрипте легко поменять).
+The recorder must be connected and in storage mode. If it is not present, `run`
+exits with code 3 and writes to the log — that is normal for a scheduled task.
+You can also trigger it at sign-in (`-Trigger` in the script is easy to change).
 
 ---
 
-## Диагностика
+## Diagnostics
 
 ```powershell
 tascam-notes doctor
@@ -536,56 +631,60 @@ tascam-notes status
 Get-Content "$env:LOCALAPPDATA\tascam-notes\logs\app.log" -Tail 50
 ```
 
-| Симптом | Решение |
+| Symptom | Solution |
 |---|---|
-| `Ошибка 1` при запуске из отладчика | запускайте `main.py` (или готовую конфигурацию «Tascam Notes: GUI»); `cli.py` тоже исправлен |
-| `Ошибка 2: Конфигурация не найдена` | запустите `run.cmd` без аргументов или `tascam-notes gui` — конфиг создастся сам |
-| Автосинхронизация не срабатывает | проверьте `tascam-notes autosync status`, что диктофон подключён по USB и ПК не спит; лог — `%LOCALAPPDATA%\tascam-notes\logs\app.log` |
-| Автозапуск не открывает GUI | проверьте файл `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Tascam Notes.vbs`; включите заново |
-| `Диктофон не найден` | проверьте режим USB Mass Storage, метку тома, `device.path` |
-| `faster-whisper` не ставится | venv на Python 3.11/3.12, `pip install -e ".[faster]"` |
-| `faster-whisper` не скачивает модель (таймаут HuggingFace) | `pip install -e ".[whisper]"` и `backend = "openai-whisper"`; модель качается с другого CDN |
-| `ffmpeg не найден` | `pip install imageio-ffmpeg` или ffmpeg в PATH (для openai-whisper программа сама делает `ffmpeg.exe`) |
-| MP3 без длительности | нужен ffmpeg |
-| Кириллица в консоли `????` | используйте Windows Terminal; файлы всё равно UTF-8 |
-| Заметка не создалась | `tascam-notes status`, поле `error`; повторите `notes --force` |
-| Дата записи неверная | проверьте `bext`; при отсутствии используется mtime/имя файла |
-| Путь длиннее 260 символов | включите `LongPathsEnabled` в Windows или сократите путь vault |
+| `Error 1` when launched from the debugger | run `main.py` (or the “Tascam Notes: GUI” launch configuration); `cli.py` is fixed too |
+| `Error 2: Configuration not found` | run `run.cmd` without arguments or `tascam-notes gui` — the config is created automatically |
+| Autosync does not fire | check `tascam-notes autosync status`, make sure the recorder is connected over USB and the PC is not asleep; log: `%LOCALAPPDATA%\tascam-notes\logs\app.log` |
+| Autostart does not open the GUI | check `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Tascam Notes.vbs`; enable it again |
+| `Recorder not found` | check USB Mass Storage mode, volume label, `device.path` |
+| `faster-whisper` will not install | use a venv on Python 3.11/3.12, `pip install -e ".[faster]"` |
+| `faster-whisper` cannot download the model (HuggingFace timeout) | `pip install -e ".[whisper]"` and `backend = "openai-whisper"`; the model is downloaded from a different CDN |
+| `ffmpeg not found` | `pip install imageio-ffmpeg` or put ffmpeg in `PATH` (for openai-whisper the app creates `ffmpeg.exe` itself) |
+| MP3 without duration | ffmpeg is required |
+| Cyrillic shows as `????` in the console | use Windows Terminal; files are still UTF-8 |
+| The note was not created | `tascam-notes status`, check the `error` field; retry with `notes --force` |
+| The recording date is wrong | check `bext`; if absent, mtime/filename is used |
+| Path longer than 260 characters | enable `LongPathsEnabled` in Windows or shorten the vault path |
 
-Коды выхода: `0` — успех, `1` — ошибки обработки, `2` — конфиг/аргументы,
-`3` — диктофон не найден, `130` — прервано.
+Exit codes: `0` — success, `1` — processing errors, `2` — config/arguments,
+`3` — recorder not found, `130` — interrupted.
 
 ---
 
-## Структура проекта
+## Project structure
 
 ```
 src/tascam_notes/
-  cli.py          команды и вывод
-  gui.py          графический интерфейс (Tkinter)
-  automation.py   автозапуск и Планировщик Windows
-  config.py       dataclass-схема + TOML (чтение и запись)
-  db.py           SQLite-состояние
-  device.py       поиск диктофона, сканирование
-  sync.py         копирование, дедупликация, prune
-  wavmeta.py      bext/iXML/INFO, даты из имён
-  audio.py        ffmpeg, длительность, нарезка
+  cli.py          commands and output
+  gui.py          graphical interface (Tkinter, themes, tray)
+  automation.py   autostart and Windows Task Scheduler
+  config.py       dataclass schema + TOML (read/write)
+  db.py           SQLite state
+  device.py       recorder detection and scanning
+  sync.py         copying, deduplication, prune
+  wavmeta.py      bext/iXML/INFO, dates from filenames
+  audio.py        ffmpeg, duration, splitting
   transcribe/     faster-whisper, openai-whisper, OpenAI API, demo
-  llm.py          локальное обогащение через Ollama
-  wifi.py         экспериментальный Wi-Fi клиент (TCP 8010)
-  wifi_sync.py    Wi-Fi -> временная папка -> общий архив
+  llm.py          local enrichment via Ollama
+  wifi.py         experimental Wi-Fi client (TCP 8010)
+  wifi_sync.py    Wi-Fi -> temp folder -> shared archive
   notes.py        YAML frontmatter + Markdown
-  pipeline.py     оркестрация
-  doctor.py       диагностика
-tests/            90 тестов (unittest, без сети и моделей)
-scripts/          daily.ps1, register-task.ps1, make_demo.py
-main.py           запуск из IDE/отладчика (по умолчанию GUI)
-run.cmd           двойной щелчок: GUI; с аргументами: CLI
-tascam-notes.cmd  только GUI
-.vscode/          готовые конфигурации запуска и тестов
+  pipeline.py     orchestration
+  doctor.py       diagnostics
+tests/            115 tests (unittest, no network or models; includes license checks)
+scripts/          daily.ps1, register-task.ps1, make_demo.py, build-exe.ps1
+assets/           application icon
+packaging/        PyInstaller specs and the installer
+licenses/         third-party license texts (GPL, LGPL, MIT, ...)
+THIRD_PARTY_NOTICES.md  component list, FFmpeg source offer, TASCAM disclaimer
+main.py           IDE/debugger entry point (GUI by default)
+run.cmd           double-click: GUI; with arguments: CLI
+tascam-notes.cmd  GUI only
+.vscode/          ready-made launch and test configurations
 ```
 
-Тесты:
+Tests:
 
 ```powershell
 $env:PYTHONPATH="src"
@@ -594,10 +693,57 @@ python -m unittest discover -s tests -t . -v
 
 ---
 
-## Ограничения и планы
+## Licenses and legal information
 
-- Wi-Fi: только чтение и скачивание; удаление/переименование не поддерживаются,
-  живая проверка на железе ещё не проводилась.
-- Диаризация спикеров — TODO (поле `speaker` уже зарезервировано).
-- Yandex SpeechKit — TODO (нужен async API + Object Storage).
-- Автоудаление с диктофона сознательно отсутствует.
+- The project's own code is distributed under the **MIT** license (see
+  `LICENSE`). The full texts of all third-party licenses are bundled in the
+  `licenses` folder, and the summary is in `THIRD_PARTY_NOTICES.md`.
+- **Every binary build includes these files**: `dist\TascamNotes\licenses`,
+  `dist\TascamNotes\THIRD_PARTY_NOTICES.md`, and the same files inside
+  `TascamNotesSetup.exe` (they are copied into the installation directory).
+  The **«О программе»** (“About”) dialog opens the `licenses` folder directly.
+- The **Wi-Fi protocol** was reverse-engineered by the community in the
+  [openDR-Remote](https://github.com/dtgriscom/openDR-Remote) project
+  (GPL-2.0). Only protocol facts are used here (port, packet format, file
+  table); the implementation in `wifi.py` was written independently and no
+  openDR-Remote code was copied. The attribution is repeated in
+  `THIRD_PARTY_NOTICES.md`.
+- **FFmpeg**: the build ships `ffmpeg-win-x86_64-v9.0.2.exe` from
+  `imageio-ffmpeg`, compiled by gyan.dev with `--enable-gpl
+  --enable-version3`, i.e. under **GPLv3** (`licenses/GPL-3.0.txt`). The binary
+  is unmodified. The app runs ffmpeg as a separate process, so the MIT code of
+  Tascam Notes is not a derivative work. Source code:
+  [ffmpeg.org releases](https://ffmpeg.org/download.html#releases) and
+  [gyan.dev builds](https://www.gyan.dev/ffmpeg/builds/). The distributor also
+  offers, for three years from the date of receipt, to provide the complete
+  corresponding source of the bundled build on request (`THIRD_PARTY_NOTICES.md`
+  contains the exact wording).
+- Other bundled components and their licenses:
+  **pystray** — LGPLv3, **Pillow** — HPND, **PyInstaller bootloader** —
+  GPL-2.0 with a bootloader exception, **Python** — PSF-2.0,
+  **Tcl/Tk** — Tcl/Tk license, **NumPy/PyTorch/PyAV** — BSD-3-Clause,
+  **faster-whisper/CTranslate2/ONNX Runtime** — MIT,
+  **Hugging Face Hub/Tokenizers** — Apache-2.0, **certifi/tqdm** — MPL-2.0.
+  The complete table with versions and license files is in
+  `THIRD_PARTY_NOTICES.md`.
+- **TASCAM** is a trademark of TEAC Corporation. This project is not an
+  official TASCAM product and is not affiliated with or endorsed by
+  TEAC/TASCAM; DR-22WL and DR-44WL are mentioned only to describe
+  compatibility. The same disclaimer is shown in the **«О программе»** dialog
+  and in the installer.
+- Recordings belong to their authors; when recording other people, follow
+  local consent and privacy laws.
+
+---
+
+## Limitations and plans
+
+- Wi-Fi: read and download only; delete/rename are not supported. Live hardware
+  verification on the DR-22WL has not been performed yet — the protocol is
+  covered by an emulator and public pcap captures. DR-44WL compatibility is
+  expected but untested.
+- Speaker diarization is TODO (the `speaker` field is reserved).
+- Yandex SpeechKit is TODO (needs an async API + Object Storage).
+- Automatic deletion from the recorder is intentionally absent.
+- The installer and tray have been tested on Windows 11; other Windows versions
+  may look slightly different.

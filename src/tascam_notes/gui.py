@@ -498,6 +498,22 @@ class TascamNotesApp(tk.Tk):
             font=("Segoe UI", 9),
         )
         self.theme_button.pack(side="right", padx=(0, 8))
+        self.about_button = tk.Button(
+            inner,
+            text="О программе",
+            command=self._show_about,
+            bg=c["badge_bg"],
+            fg=c["header_sub"],
+            activebackground=c["accent_active"],
+            activeforeground="white",
+            relief="flat",
+            bd=0,
+            padx=12,
+            pady=4,
+            cursor="hand2",
+            font=("Segoe UI", 9),
+        )
+        self.about_button.pack(side="right", padx=(0, 8))
 
     def _build_ui(self) -> None:
         self._configure_style()
@@ -1400,6 +1416,157 @@ class TascamNotesApp(tk.Tk):
         self._apply_theme()
         self._append("Тема: тёмная" if self.theme == "dark" else "Тема: светлая")
 
+    def _bundle_roots(self) -> list[Path]:
+        """Где искать licenses/ и THIRD_PARTY_NOTICES.md в сборке и из исходников."""
+        roots: list[Path] = []
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.append(Path(meipass))
+        if getattr(sys, "frozen", False):
+            exe_dir = Path(sys.executable).resolve().parent
+            roots.extend([exe_dir, exe_dir / "_internal"])
+        roots.append(Path(__file__).resolve().parents[2])
+        return roots
+
+    def _licenses_dir(self) -> Path | None:
+        for root in self._bundle_roots():
+            candidate = root / "licenses"
+            if candidate.is_dir() and any(candidate.iterdir()):
+                return candidate
+        return None
+
+    def _notices_file(self) -> Path | None:
+        for root in self._bundle_roots():
+            candidate = root / "THIRD_PARTY_NOTICES.md"
+            if candidate.is_file():
+                return candidate
+        return None
+
+    def _show_about(self) -> None:
+        c = self.colors
+        win = tk.Toplevel(self)
+        win.title("О программе")
+        win.configure(bg=c["app_bg"])
+        win.transient(self)
+        win.resizable(True, True)
+        win.minsize(560, 420)
+
+        frame = tk.Frame(win, bg=c["app_bg"], padx=18, pady=14)
+        frame.pack(fill="both", expand=True)
+        tk.Label(
+            frame,
+            text=f"Tascam Notes {__version__}",
+            bg=c["app_bg"],
+            fg=c["text"],
+            font=("Segoe UI", 16, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            frame,
+            text=(
+                "Неофициальный инструмент для диктофонов TASCAM DR-22WL/DR-44WL.\n"
+                "Не связан с TEAC Corporation / TASCAM, не одобрен и не спонсируется ими.\n"
+                "«TASCAM», «DR-22WL», «DR-44WL» — товарные знаки TEAC Corporation."
+            ),
+            bg=c["app_bg"],
+            fg=c["muted"],
+            justify="left",
+            wraplength=540,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", pady=(4, 10))
+
+        text = tk.Text(
+            frame,
+            width=72,
+            height=16,
+            wrap="word",
+            bg=c["log_bg"],
+            fg=c["log_fg"],
+            insertbackground=c["log_fg"],
+            relief="flat",
+            bd=0,
+            padx=10,
+            pady=8,
+            font=("Consolas", 9),
+        )
+        text.pack(fill="both", expand=True)
+        about = (
+            "Код приложения распространяется по лицензии MIT.\n\n"
+            "Сторонние компоненты:\n"
+            "  • Python 3.13 — PSF-2.0\n"
+            "  • Tcl/Tk 8.6 — Tcl/Tk License\n"
+            "  • PyInstaller bootloader — GPL-2.0 + bootloader exception\n"
+            "  • FFmpeg 9.0.2 — GPLv3, без изменений, отдельный процесс\n"
+            "  • pystray — LGPLv3\n"
+            "  • Pillow — HPND\n"
+            "  • faster-whisper, CTranslate2 — MIT\n"
+            "  • NumPy, PyTorch, PyAV — BSD-3-Clause\n"
+            "  • Hugging Face Hub, Tokenizers — Apache-2.0\n\n"
+            "Полные тексты лицензий — в папке licenses.\n"
+            "Уведомления и условия — в THIRD_PARTY_NOTICES.md.\n\n"
+            "Исходники FFmpeg:\n"
+            "  https://ffmpeg.org/download.html#releases\n"
+            "  https://www.gyan.dev/ffmpeg/builds/"
+        )
+        text.insert("1.0", about)
+        text.configure(state="disabled")
+
+        buttons = tk.Frame(frame, bg=c["app_bg"])
+        buttons.pack(fill="x", pady=(10, 0))
+        licenses = self._licenses_dir()
+        notices = self._notices_file()
+        if licenses is not None:
+            tk.Button(
+                buttons,
+                text="Открыть папку лицензий",
+                command=lambda: os.startfile(str(licenses)),
+                relief="flat",
+                bd=0,
+                bg=c["accent"],
+                fg="white",
+                activebackground=c["accent_active"],
+                activeforeground="white",
+                padx=12,
+                pady=5,
+                cursor="hand2",
+                font=("Segoe UI", 9),
+            ).pack(side="left")
+        if notices is not None:
+            tk.Button(
+                buttons,
+                text="Уведомления",
+                command=lambda: os.startfile(str(notices)),
+                relief="flat",
+                bd=0,
+                bg=c["badge_bg"],
+                fg=c["header_sub"],
+                activebackground=c["accent_active"],
+                activeforeground="white",
+                padx=12,
+                pady=5,
+                cursor="hand2",
+                font=("Segoe UI", 9),
+            ).pack(side="left", padx=(8, 0))
+        tk.Button(
+            buttons,
+            text="Закрыть",
+            command=win.destroy,
+            relief="flat",
+            bd=0,
+            bg=c["badge_bg"],
+            fg=c["header_sub"],
+            activebackground=c["accent_active"],
+            activeforeground="white",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            font=("Segoe UI", 9),
+        ).pack(side="right")
+        win.update_idletasks()
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - win.winfo_width()) // 2)
+        y = self.winfo_rooty() + max(0, (self.winfo_height() - win.winfo_height()) // 2)
+        win.geometry(f"+{x}+{y}")
+        win.bind("<Escape>", lambda _event: win.destroy())
+
     def _apply_theme(self) -> None:
         """Перекрашивает интерфейс без пересоздания окна и потери данных."""
         c = self.colors
@@ -1412,6 +1579,12 @@ class TascamNotesApp(tk.Tk):
         self.header_badge.configure(bg=c["badge_bg"], fg=c["header_sub"])
         self.theme_button.configure(
             text="Светлая тема" if self.theme == "dark" else "Тёмная тема",
+            bg=c["badge_bg"],
+            fg=c["header_sub"],
+            activebackground=c["accent_active"],
+            activeforeground="white",
+        )
+        self.about_button.configure(
             bg=c["badge_bg"],
             fg=c["header_sub"],
             activebackground=c["accent_active"],

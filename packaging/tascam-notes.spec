@@ -23,6 +23,10 @@ datas += collect_data_files("whisper")
 datas += collect_data_files("faster_whisper")
 datas += collect_data_files("pystray")
 datas.append((str(ROOT / "assets" / "tascam-notes.ico"), "assets"))
+# Лицензии и уведомления кладём рядом с приложением: этого требуют GPL/LGPL.
+datas.append((str(ROOT / "licenses"), "licenses"))
+datas.append((str(ROOT / "THIRD_PARTY_NOTICES.md"), "."))
+datas.append((str(ROOT / "LICENSE"), "."))
 
 binaries = []
 binaries += collect_dynamic_libs("ctranslate2")

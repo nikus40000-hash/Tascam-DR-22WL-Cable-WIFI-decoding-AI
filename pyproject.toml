@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tascam-notes"
-version = "0.1.0"
+version = "0.1.1"
 description = "Tascam DR-22WL -> архив на ПК -> расшифровка -> заметки Obsidian"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +19,10 @@ faster = ["faster-whisper>=1.0.0"]
 whisper = ["openai-whisper>=20231117"]
 # Облачная расшифровка через OpenAI API.
 cloud = ["requests>=2.31"]
+# Значок в системном трее (опционально для запуска из исходников).
+tray = ["pystray>=0.19", "Pillow>=10"]
+# Сборка EXE и установщика.
+build = ["pyinstaller>=6.10", "pystray>=0.19", "Pillow>=10"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

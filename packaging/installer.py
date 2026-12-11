@@ -135,7 +135,18 @@ class Installer(tk.Tk):
             bg="#eef1f6",
             fg="#64748b",
             font=("Segoe UI", 10),
-        ).pack(anchor="w", pady=(2, 14))
+        ).pack(anchor="w", pady=(2, 6))
+        tk.Label(
+            frame,
+            text=(
+                "Неофициальный проект. Не связан с TEAC Corporation / TASCAM.\n"
+                "TASCAM и DR-22WL/DR-44WL — товарные знаки TEAC Corporation."
+            ),
+            bg="#eef1f6",
+            fg="#64748b",
+            justify="left",
+            font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(0, 14))
         tk.Label(
             frame,
             text=f"Программа будет установлена в:\n{self.target}",
@@ -168,6 +179,24 @@ class Installer(tk.Tk):
         self.install_button.pack(side="right")
         ttk.Button(buttons, text="Отмена", command=self.destroy).pack(
             side="right", padx=(0, 8)
+        )
+        ttk.Button(buttons, text="Лицензии", command=self._open_licenses).pack(
+            side="left"
+        )
+
+    def _open_licenses(self) -> None:
+        base = payload_dir()
+        for candidate in (base / "licenses", base / "THIRD_PARTY_NOTICES.md"):
+            if candidate.exists():
+                try:
+                    os.startfile(str(candidate))
+                except OSError as exc:
+                    messagebox.showerror("Лицензии", f"Не удалось открыть:\n{exc}")
+                return
+        messagebox.showinfo(
+            "Лицензии",
+            "Файлы лицензий не найдены в установщике.\n"
+            "Соберите установщик заново вместе с папкой licenses.",
         )
 
     def _center(self) -> None:

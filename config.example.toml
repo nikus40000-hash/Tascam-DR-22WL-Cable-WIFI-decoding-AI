@@ -21,6 +21,14 @@ layout = "%Y/%m"
 # Проверять SHA-256 после копирования.
 verify = true
 
+[wifi]
+# "192.168.1.1" — точка доступа диктофона; "auto" — только автопоиск.
+host = "192.168.1.1"
+port = 8010
+timeout = 15.0
+# Проверять сохранённый адрес и при неудаче сканировать локальную сеть.
+autodiscover = true
+
 [whisper]
 # faster-whisper | openai-whisper | openai-api | demo
 # demo — синтетическая расшифровка, чтобы проверить всю цепочку без модели.
@@ -102,6 +110,10 @@ link_same_day = true
 state_db = "~/AppData/Local/tascam-notes/state.db"
 log_level = "INFO"
 log_file = "~/AppData/Local/tascam-notes/logs/app.log"
+# light | dark — оформление интерфейса.
+theme = "light"
+# Закрытие окна сворачивает программу в трей, а не завершает её.
+close_to_tray = true
 
 [automation]
 # Запускать GUI при входе в Windows (Планировщик заданий).
